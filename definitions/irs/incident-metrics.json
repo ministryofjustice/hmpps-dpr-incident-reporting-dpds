@@ -650,6 +650,88 @@
       }
     },
     {
+      "id": "dup-nr-summary",
+      "name": "Duplicate / Not reportable report summary",
+      "datasource": "datamart",
+      "query": "SELECT r.id,\n       r.report_reference,\n       ctf.code                    as type,\n       ctf.description             as type_description,\n       r.status,\n       cs.description              as status_description,\n       r.incident_date_and_time, r.incident_date_and_time AS incident_time,\n       r.reported_at,\n       r.reported_by,\n       r.modified_at,\n       cr.latest_action_at,\n       initcap(sm.first_name || ' ' || sm.last_name) reported_by_name,\n       r.title,\n       r.description,\n       r.location,\n       p.name              as location_name,\n       (SELECT CAST(LISTAGG(prisoner_number || ' ' || initcap(pi.last_name) || ', ' || initcap(pi.first_name) || ' (' || cpr.description || ')', ', ')\n                    WITHIN GROUP (ORDER BY prisoner_number ASC) AS VARCHAR(4000))\n        FROM prisons.incidentreporting_prisoner_involvement pi\n                 JOIN prisons.incidentreporting_constant_prisoner_role cpr ON pi.prisoner_role = cpr.code\n        WHERE pi.report_id = r.id) as prisoners_involved\nFROM prisons.incidentreporting_report r\n         left join (select report_id, MAX(correction_requested_at) as latest_action_at\n                        from prisons.incidentreporting_correction_request\n                    group by report_id) cr\n                   ON r.id = cr.report_id\n         JOIN prisons.incidentreporting_constant_status cs ON r.status = cs.code\n         JOIN prisons.incidentreporting_constant_type ct ON r.type = ct.code\n         JOIN prisons.incidentreporting_constant_type_family ctf ON ctf.code = ct.family_code\n         JOIN prisons.prisonregister_prison p on p.prison_id = r.location\n         LEFT JOIN prisons.nomis_staff_user_accounts sua on sua.username = r.reported_by\n         LEFT JOIN prisons.nomis_staff_members sm on sm.staff_id = sua.staff_id\nWHERE r.status IN ('DUPLICATE', 'NOT_REPORTABLE')",
+      "schema": {
+        "field": [
+          {
+            "name": "id",
+            "type": "string"
+          },
+          {
+            "name": "report_reference",
+            "type": "string"
+          },
+          {
+            "name": "type",
+            "type": "string"
+          },
+          {
+            "name": "type_description",
+            "type": "string"
+          },
+          {
+            "name": "status",
+            "type": "string"
+          },
+          {
+            "name": "status_description",
+            "type": "string"
+          },
+          {
+            "name": "incident_date_and_time",
+            "type": "datetime"
+          },
+          {
+            "name": "incident_time",
+            "type": "datetime"
+          },
+          {
+            "name": "reported_at",
+            "type": "datetime"
+          },
+          {
+            "name": "reported_by",
+            "type": "string"
+          },
+          {
+            "name": "modified_at",
+            "type": "datetime"
+          },
+          {
+            "name": "latest_action_at",
+            "type": "datetime"
+          },
+          {
+            "name": "reported_by_name",
+            "type": "string"
+          },
+          {
+            "name": "title",
+            "type": "string"
+          },
+          {
+            "name": "description",
+            "type": "string"
+          },
+          {
+            "name": "location",
+            "type": "string"
+          },
+          {
+            "name": "location_name",
+            "type": "string"
+          },
+          {
+            "name": "prisoners_involved",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    {
       "id": "active-prisons",
       "name": "All active prisons",
       "datasource": "datamart",
@@ -690,10 +772,50 @@
       }
     },
     {
+      "id": "prisons",
+      "name": "Prisons",
+      "datasource": "datamart",
+      "query": "select prison_id, name prison_name FROM prisons.prisonregister_prison p where p.active = true order by name",
+      "schema": {
+        "field": [
+          {
+            "name": "prison_id",
+            "display": "Prison Id",
+            "type": "string"
+          },
+          {
+            "name": "prison_name",
+            "display": "Prison name",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    {
       "id": "types",
       "name": "Incident Types",
       "datasource": "datamart",
       "query": "SELECT code, description FROM prisons.incidentreporting_constant_type_family\nUNION ALL select 'All incident types' as code, 'All incident types' as description",
+      "schema": {
+        "field": [
+          {
+            "name": "code",
+            "display": "Type code",
+            "type": "string"
+          },
+          {
+            "name": "description",
+            "display": "Type description",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    {
+      "id": "types-without-all-incident-types",
+      "name": "Incident Types",
+      "datasource": "datamart",
+      "query": "SELECT code, description FROM prisons.incidentreporting_constant_type_family order by description",
       "schema": {
         "field": [
           {
@@ -1944,6 +2066,192 @@
           {
             "name": "$ref:reopened_count",
             "display": "Number of reports  re-opened",
+            "sortable": true,
+            "visible": "true",
+            "defaultsort": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "dup-nr-summary",
+      "name": "Duplicate / Not reportable report summary",
+      "description": "Lists all reports marked as Duplicate or Not Reportable by dates, incident types and establishments.<br>\nProvides reporting officer details and any prisoner involvement.<br>\nDoes not include any protected characteristics or sentence details.",
+      "version": "1.0.0",
+      "dataset": "$ref:dup-nr-summary",
+      "render": "HTML",
+      "feature": [
+        {
+          "type": "print"
+        }
+      ],
+      "metadata": {
+        "hints": [
+          "interactive"
+        ]
+      },
+      "specification": {
+        "template": "list",
+        "field": [
+          {
+            "name": "$ref:report_reference",
+            "display": "Incident number",
+            "formula": "make_url('https://incident-reporting-${env}.hmpps.service.justice.gov.uk/reports/${id}',${report_reference},TRUE)",
+            "sortable": true,
+            "visible": "true",
+            "defaultsort": false
+          },
+          {
+            "name": "$ref:location",
+            "display": "Location",
+            "sortable": true,
+            "visible": "false",
+            "defaultsort": false,
+            "filter": {
+              "type": "multiselect",
+              "mandatory": false,
+              "dynamicoptions": {
+                "maximumOptions": 140,
+                "returnAsStaticOptions": true,
+                "dataset": "prisons",
+                "name": "prison_id",
+                "display": "prison_name"
+              }
+            }
+          },
+          {
+            "name": "$ref:location_name",
+            "display": "Location name",
+            "sortable": true,
+            "visible": "true",
+            "defaultsort": false
+          },
+          {
+            "name": "$ref:type",
+            "display": "Type code",
+            "sortable": false,
+            "visible": "false",
+            "defaultsort": false,
+            "filter": {
+              "type": "multiselect",
+              "mandatory": false,
+              "dynamicoptions": {
+                "maximumOptions": 60,
+                "returnAsStaticOptions": true,
+                "dataset": "types-without-all-incident-types",
+                "name": "code",
+                "display": "description"
+              }
+            }
+          },
+          {
+            "name": "$ref:type_description",
+            "display": "Incident type",
+            "sortable": true,
+            "visible": "true",
+            "defaultsort": false
+          },
+          {
+            "name": "$ref:status",
+            "display": "Status code",
+            "sortable": false,
+            "visible": "false",
+            "defaultsort": false
+          },
+          {
+            "name": "$ref:status_description",
+            "display": "Incident status",
+            "sortable": true,
+            "visible": "true",
+            "defaultsort": false
+          },
+          {
+            "name": "$ref:incident_date_and_time",
+            "display": "Occurrence on",
+            "formula": "format_date(${incident_date_and_time}, 'dd/MM/yyyy')",
+            "sortable": true,
+            "visible": "true",
+            "defaultsort": true,
+            "sortdirection": "desc",
+            "filter": {
+              "mandatory": false,
+              "type": "daterange",
+              "default": "today(-1,months) - today()"
+            }
+          },
+          {
+            "name": "$ref:incident_time",
+            "display": "Occurrence at",
+            "formula": "format_date(${incident_time}, 'HH:mm')",
+            "sortable": true,
+            "visible": "true",
+            "defaultsort": false
+          },
+          {
+            "name": "$ref:reported_at",
+            "formula": "format_date(${reported_at}, 'dd/MM/yyyy')",
+            "display": "Reported on",
+            "sortable": true,
+            "visible": "true",
+            "defaultsort": false,
+            "filter": {
+              "mandatory": false,
+              "type": "daterange",
+              "default": "today(-12,months) - today()"
+            }
+          },
+          {
+            "name": "$ref:title",
+            "display": "Incident title",
+            "sortable": false,
+            "visible": "false",
+            "defaultsort": false
+          },
+          {
+            "name": "$ref:prisoners_involved",
+            "display": "Prisoners involved",
+            "sortable": false,
+            "visible": "true",
+            "defaultsort": false
+          },
+          {
+            "name": "$ref:description",
+            "display": "Incident Detail",
+            "sortable": false,
+            "visible": "true",
+            "defaultsort": false,
+            "wordwrap": "break-words"
+          },
+          {
+            "name": "$ref:reported_by",
+            "display": "Reported by username",
+            "sortable": true,
+            "visible": "false",
+            "defaultsort": false,
+            "filter": {
+              "interactive": true,
+              "type": "text"
+            }
+          },
+          {
+            "name": "$ref:reported_by_name",
+            "display": "Reported by",
+            "sortable": false,
+            "visible": "true",
+            "defaultsort": false
+          },
+          {
+            "name": "$ref:modified_at",
+            "display": "Last Updated",
+            "formula": "format_date(${modified_at}, 'dd/MM/yyyy HH:mm')",
+            "sortable": true,
+            "visible": "false",
+            "defaultsort": false
+          },
+          {
+            "name": "$ref:latest_action_at",
+            "display": "Marked as Duplicate/Not reportable on",
+            "formula": "format_date(${latest_action_at}, 'dd/MM/yyyy HH:mm')",
             "sortable": true,
             "visible": "true",
             "defaultsort": false
